@@ -1,0 +1,76 @@
+// Two entries use different signatures. The affine launch interleaves scalar
+// constants with buffers and writes through a nonzero output binding offset.
+
+kernel.def @affine() {
+  %one = index.constant 1 : index
+  %groups = index.constant 2 : index
+  %width = index.constant 4 : index
+  kernel.launch.config workgroups(%groups, %one, %one) workgroup_size(%width, %one, %one) : index
+} launch(%input: buffer, %scale: f32, %output: buffer, %length: i32) {
+  %gid = kernel.workitem.dispatch.id<x> : index
+  %end = index.cast %length : i32 to index
+  %inside = index.cmp slt, %gid, %end : index
+  scf.if %inside {
+    %base = index.constant 0 : offset
+    %input_aligned = buffer.assume.alignment %input {minimum_alignment = 4} : buffer
+    %output_aligned = buffer.assume.alignment %output {minimum_alignment = 4} : buffer
+    %input_view = buffer.view %input_aligned[%base] : buffer -> view<8xf32>
+    %output_view = buffer.view %output_aligned[%base] : buffer -> view<8xf32>
+    %value = view.load %input_view[%gid] : view<8xf32> -> f32
+    %bias = scalar.constant 1.0 : f32
+    %scaled = scalar.mulf %value, %scale : f32
+    %result = scalar.addf %scaled, %bias : f32
+    view.store %result, %output_view[%gid] : f32, view<8xf32>
+  }
+  kernel.return
+}
+
+kernel.def @triangular_add() {
+  %one = index.constant 1 : index
+  %width = index.constant 4 : index
+  kernel.launch.config workgroups(%one, %one, %one) workgroup_size(%width, %one, %one) : index
+} launch(%output: buffer, %iterations: i32) {
+  %lane = kernel.workitem.id<x> : index
+  %start = index.constant 0 : index
+  %step = index.constant 1 : index
+  %end = index.cast %iterations : i32 to index
+  %seed = index.cast %lane : index to i32
+  %result = scf.for %i = [%start to %end step %step](%sum = %seed : i32) -> (i32) {
+    %addend = index.cast %i : index to i32
+    %next = scalar.addi %sum, %addend : i32
+    scf.yield %next : i32
+  }
+  %base = index.constant 0 : offset
+  %aligned = buffer.assume.alignment %output {minimum_alignment = 4} : buffer
+  %view = buffer.view %aligned[%base] : buffer -> view<4xi32>
+  view.store %result, %view[%lane] : i32, view<4xi32>
+  kernel.return
+}
+
+check.case @affine_tail_and_offset {
+  %input = check.generate.iota offset(2.0) step(1.0) : tensor<8xf32>
+  %storage = check.generate.fill value(-64.0) : tensor<12xf32>
+  %prefix = check.tensor.view %storage offset(0) : tensor<12xf32> -> tensor<4xf32>
+  %output = check.tensor.view %storage offset(16) : tensor<12xf32> -> tensor<8xf32>
+  %active = check.tensor.view %storage offset(16) : tensor<12xf32> -> tensor<5xf32>
+  %tail = check.tensor.view %storage offset(36) : tensor<12xf32> -> tensor<3xf32>
+  %scale = check.literal value(2.0) : f32
+  %length = check.literal value(5) : i32
+  kernel.launch @affine(%input, %scale, %output, %length) : (tensor<8xf32>, f32, tensor<8xf32>, i32)
+  %expected_active = check.generate.iota offset(5.0) step(2.0) : tensor<5xf32>
+  %expected_prefix = check.generate.fill value(-64.0) : tensor<4xf32>
+  %expected_tail = check.generate.fill value(-64.0) : tensor<3xf32>
+  check.expect.equal actual(%active) expected(%expected_active) : tensor<5xf32>
+  check.expect.equal actual(%prefix) expected(%expected_prefix) : tensor<4xf32>
+  check.expect.equal actual(%tail) expected(%expected_tail) : tensor<3xf32>
+  check.return
+}
+
+check.case @loop_carried_integer {
+  %output = check.generate.fill value(-1) : tensor<4xi32>
+  %iterations = check.literal value(5) : i32
+  kernel.launch @triangular_add(%output, %iterations) : (tensor<4xi32>, i32)
+  %expected = check.generate.iota offset(10) step(1) : tensor<4xi32>
+  check.expect.equal actual(%output) expected(%expected) : tensor<4xi32>
+  check.return
+}

@@ -614,6 +614,9 @@ Mach-O executables and dylibs.
 The default minimum deployment version is macOS 11.0, independent of the SDK
 version.
 
+To validate Loom's SPIR-V execution on an Apple GPU, follow the
+[KosmicKrisp baseline](build_tools/vulkan/README.md#loom-on-apple-silicon).
+
 Export an SDK on a Mac with Xcode or Command Line Tools installed:
 
 ```bash
