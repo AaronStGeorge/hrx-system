@@ -52,7 +52,7 @@ typedef enum iree_hal_vulkan_device_spec_flag_bits_e {
   IREE_HAL_VULKAN_DEVICE_SPEC_FLAG_FLOAT64_ROUNDING_RTE = 1u << 10,
   // DenormPreserve requires the mode on all floating-point widths.
   IREE_HAL_VULKAN_DEVICE_SPEC_FLAG_FLOAT_ALL_DENORM_PRESERVE = 1u << 11,
-  // RoundingModeRTE requires the mode on all floating-point widths.
+  // RoundingModeRTE requires the mode on all supported floating-point widths.
   IREE_HAL_VULKAN_DEVICE_SPEC_FLAG_FLOAT_ALL_ROUNDING_RTE = 1u << 12,
 } iree_hal_vulkan_device_spec_flag_bits_t;
 

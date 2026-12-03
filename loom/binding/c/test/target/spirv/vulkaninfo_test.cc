@@ -11,6 +11,7 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include "iree/testing/gtest.h"
 #include "iree/testing/temp_file.h"
@@ -235,6 +236,38 @@ TEST(TargetSpirvVulkaninfoTest, RetainsIndependentHalfAndWideFloatControls) {
                        LOOMC_SPIRV_FEATURE_FLOAT64_DENORM_PRESERVE,
                        LOOMC_TARGET_FACT_STATE_FALSE);
     ExpectFeatureState(profile.get(), LOOMC_SPIRV_FEATURE_FLOAT16_ROUNDING_RTE,
+                       LOOMC_TARGET_FACT_STATE_FALSE);
+  }
+}
+
+TEST(TargetSpirvVulkaninfoTest, CouplesRoundingAcrossKnownAvailableWidths) {
+  auto environment = CreateSpirvTargetEnvironment();
+  for (const char* float64 : {"false", "true", "null"}) {
+    SCOPED_TRACE(float64);
+    const std::string json =
+        std::string(R"json({"properties":{"apiVersion":4206592,
+          "VkPhysicalDeviceFloatControlsProperties":{
+            "roundingModeIndependence":"VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE",
+            "shaderRoundingModeRTEFloat16":true,
+            "shaderRoundingModeRTEFloat32":true,
+            "shaderRoundingModeRTEFloat64":false}},
+          "features":{"shaderFloat64":)json") +
+        float64 + "}}";
+    auto source = CreateJsonSource("coupled-rounding.json", json.c_str());
+    auto profile =
+        ImportVulkaninfoProfile(environment.get(), source.get(), nullptr);
+    for (auto feature : {LOOMC_SPIRV_FEATURE_FLOAT16_ROUNDING_RTE,
+                         LOOMC_SPIRV_FEATURE_FLOAT32_ROUNDING_RTE,
+                         LOOMC_SPIRV_FEATURE_FLOAT_ALL_ROUNDING_RTE}) {
+      ExpectFeatureState(profile.get(), feature,
+                         std::string_view(float64) == "false"
+                             ? LOOMC_TARGET_FACT_STATE_TRUE
+                             : LOOMC_TARGET_FACT_STATE_FALSE);
+    }
+    ExpectFeatureState(profile.get(), LOOMC_SPIRV_FEATURE_FLOAT64_ROUNDING_RTE,
+                       LOOMC_TARGET_FACT_STATE_FALSE);
+    ExpectFeatureState(profile.get(),
+                       LOOMC_SPIRV_FEATURE_FLOAT16_64_ROUNDING_RTE,
                        LOOMC_TARGET_FACT_STATE_FALSE);
   }
 }

@@ -266,7 +266,7 @@ typedef enum loomc_spirv_feature_e {
   LOOMC_SPIRV_FEATURE_FLOAT64_ROUNDING_RTE = 58,
   /// DenormPreserve requires the mode on all floating-point widths.
   LOOMC_SPIRV_FEATURE_FLOAT_ALL_DENORM_PRESERVE = 59,
-  /// RoundingModeRTE requires the mode on all floating-point widths.
+  /// RoundingModeRTE requires the mode on all supported floating-point widths.
   LOOMC_SPIRV_FEATURE_FLOAT_ALL_ROUNDING_RTE = 60,
 
   /// Explicit byte layout of Workgroup storage.

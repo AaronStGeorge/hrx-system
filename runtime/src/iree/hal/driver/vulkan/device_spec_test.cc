@@ -476,6 +476,8 @@ struct FloatControlsCase {
   FloatWidthSupport signed_zero_inf_nan_preserve;
   // Float-control promises retained by the device facet.
   iree_hal_vulkan_device_spec_flags_t expected_flags;
+  // Whether shaders can use F64 on the logical device.
+  bool shader_float64 = true;
 };
 
 class DeviceSpecFloatControlsTest
@@ -583,6 +585,10 @@ TEST_P(DeviceSpecFloatControlsTest, CreatesSpecFromParams) {
       IREE_HAL_VULKAN_FEATURE_ENABLE_VULKAN_MEMORY_MODEL_DEVICE_SCOPE |
       IREE_HAL_VULKAN_FEATURE_ENABLE_COOPERATIVE_MATRIX |
       IREE_HAL_VULKAN_FEATURE_ENABLE_SUBGROUP_SIZE_CONTROL;
+  if (GetParam().shader_float64) {
+    device_plan.enabled_features.general |=
+        IREE_HAL_VULKAN_FEATURE_ENABLE_SHADER_FLOAT64;
+  }
   device_plan.enabled_features.atomics =
       IREE_HAL_VULKAN_SHADER_ATOMIC_FEATURE_BUFFER_INT64;
   device_plan.enabled_extensions =
@@ -812,6 +818,16 @@ INSTANTIATE_TEST_SUITE_P(
                           VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL,
                           {VK_FALSE, VK_FALSE, VK_FALSE},
                           IREE_HAL_VULKAN_DEVICE_SPEC_FLAG_NONE},
+        FloatControlsCase{
+            {VK_FALSE, VK_FALSE, VK_FALSE},
+            VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE,
+            {VK_TRUE, VK_TRUE, VK_FALSE},
+            VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE,
+            {VK_FALSE, VK_FALSE, VK_FALSE},
+            IREE_HAL_VULKAN_DEVICE_SPEC_FLAG_FLOAT16_ROUNDING_RTE |
+                IREE_HAL_VULKAN_DEVICE_SPEC_FLAG_FLOAT32_ROUNDING_RTE |
+                IREE_HAL_VULKAN_DEVICE_SPEC_FLAG_FLOAT_ALL_ROUNDING_RTE,
+            false},
         FloatControlsCase{
             {VK_TRUE, VK_TRUE, VK_TRUE},
             VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE,

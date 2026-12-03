@@ -835,6 +835,33 @@ TEST(TargetSpirvVulkanTest, PreservesEveryLegalFloatingControlWidthGroup) {
   }
 }
 
+TEST(TargetSpirvVulkanTest, CouplesRoundingAcrossAvailableWidths) {
+  auto environment = CreateSpirvTargetEnvironment();
+  for (bool shader_float64 : {false, true}) {
+    SCOPED_TRACE(shader_float64);
+    MockVulkanDevice device;
+    device.shader_float64 = shader_float64;
+    device.rounding_mode_independence =
+        VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE;
+    device.shader_rounding_mode_rte_float16 = VK_TRUE;
+    device.shader_rounding_mode_rte_float32 = VK_TRUE;
+    device.shader_rounding_mode_rte_float64 = VK_FALSE;
+    auto profile = CreateVulkanProfile(environment.get(), device);
+    for (auto feature : {LOOMC_SPIRV_FEATURE_FLOAT16_ROUNDING_RTE,
+                         LOOMC_SPIRV_FEATURE_FLOAT32_ROUNDING_RTE,
+                         LOOMC_SPIRV_FEATURE_FLOAT_ALL_ROUNDING_RTE}) {
+      ExpectFeatureState(profile.get(), feature,
+                         shader_float64 ? LOOMC_TARGET_FACT_STATE_FALSE
+                                        : LOOMC_TARGET_FACT_STATE_TRUE);
+    }
+    ExpectFeatureState(profile.get(), LOOMC_SPIRV_FEATURE_FLOAT64_ROUNDING_RTE,
+                       LOOMC_TARGET_FACT_STATE_FALSE);
+    ExpectFeatureState(profile.get(),
+                       LOOMC_SPIRV_FEATURE_FLOAT16_64_ROUNDING_RTE,
+                       LOOMC_TARGET_FACT_STATE_FALSE);
+  }
+}
+
 TEST(TargetSpirvVulkanTest, ImportsFloatControls2FromCoreOrExtension) {
   auto environment = CreateSpirvTargetEnvironment();
   for (bool core : {false, true}) {

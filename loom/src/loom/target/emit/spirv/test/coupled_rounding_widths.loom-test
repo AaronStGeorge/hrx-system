@@ -1,0 +1,14 @@
+// RUN: with-checks emit spirv-dis input=source-low target=spirv:vulkan1.3+bda @fused features=FMA_FLOAT32,FLOAT16_ROUNDING_RTE,FLOAT32_ROUNDING_RTE,FLOAT_ALL_ROUNDING_RTE validate
+// REQUIRES: spirv-dis, spirv-val
+
+func.def public @fused(%a: f32, %b: f32, %c: f32) -> (f32) {
+  %result = scalar.fmaf<nnan|ninf|nsz|afn> %a, %b, %c : f32
+  func.return %result : f32
+}
+
+// ----
+CHECK: OpExecutionMode %fused RoundingModeRTE 16
+CHECK: OpExecutionMode %fused RoundingModeRTE 32
+CHECK: * = OpFmaKHR %float *
+CHECK-NOT: OpExecutionMode %fused RoundingModeRTE 64
+CHECK-NOT: OpCapability Float64

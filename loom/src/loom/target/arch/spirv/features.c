@@ -58,7 +58,7 @@ loom_spirv_feature_bits_t loom_spirv_feature_bits_with_float_modes(
     loom_spirv_feature_bits_t single;
     // A target-supported paired F16/F64 mode.
     loom_spirv_feature_bits_t pair;
-    // A target that requires the same mode on all three widths.
+    // A target that requires the same mode on all supported widths.
     loom_spirv_feature_bits_t all;
   } groups[] = {
       {LOOM_SPIRV_FEATURE_FLOAT16_DENORM_PRESERVE |
@@ -79,7 +79,10 @@ loom_spirv_feature_bits_t loom_spirv_feature_bits_with_float_modes(
     if ((required &
          (groups[i].narrow_wide | groups[i].single | groups[i].pair)) &&
         (available & groups[i].all)) {
-      required |= groups[i].pair | groups[i].single;
+      required |= groups[i].single;
+      required |= available & groups[i].pair
+                      ? groups[i].pair
+                      : available & groups[i].narrow_wide;
     }
   }
   return required;

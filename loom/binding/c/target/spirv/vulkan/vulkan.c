@@ -41,10 +41,13 @@ enum {
   LOOMC_SPIRV_VULKAN_FLOAT_WIDTH_16 = 1u << 0,
   LOOMC_SPIRV_VULKAN_FLOAT_WIDTH_32 = 1u << 1,
   LOOMC_SPIRV_VULKAN_FLOAT_WIDTH_64 = 1u << 2,
+  LOOMC_SPIRV_VULKAN_FLOAT_WIDTH_16_32 = (1u << 2) - 1,
   LOOMC_SPIRV_VULKAN_FLOAT_WIDTH_ALL = (1u << 3) - 1,
 };
 
 typedef struct loomc_spirv_vulkan_float_controls_t {
+  // Whether the property query supplied the controls.
+  bool present;
   // Widths whose denormal modes can be controlled independently.
   VkShaderFloatControlsIndependence denorm_independence;
   // Widths whose rounding modes can be controlled independently.
@@ -207,7 +210,7 @@ static uint8_t loomc_spirv_vulkan_float_widths(VkBool32 f16, VkBool32 f32,
 
 static loomc_status_t loomc_spirv_vulkan_add_float_control_features(
     loomc_spirv_vulkan_profile_facts_t* facts,
-    const loomc_spirv_vulkan_float_controls_t* controls) {
+    const loomc_spirv_vulkan_float_controls_t* controls, bool shader_float64) {
   const bool denorm_all =
       controls->denorm_independence ==
           VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE &&
@@ -248,13 +251,20 @@ static loomc_status_t loomc_spirv_vulkan_add_float_control_features(
                VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL),
       LOOMC_SPIRV_FEATURE_FLOAT64_DENORM_PRESERVE,
       loomc_make_cstring_view("vulkan:float64_denorm_preserve")));
+  const bool rounding_rte64 =
+      shader_float64 &&
+      (controls->rounding_rte & LOOMC_SPIRV_VULKAN_FLOAT_WIDTH_64);
+  const uint8_t required_rounding_widths =
+      shader_float64 ? LOOMC_SPIRV_VULKAN_FLOAT_WIDTH_ALL
+                     : LOOMC_SPIRV_VULKAN_FLOAT_WIDTH_16_32;
   const bool rounding_all =
       controls->rounding_independence ==
           VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE &&
-      controls->rounding_rte == LOOMC_SPIRV_VULKAN_FLOAT_WIDTH_ALL;
+      (controls->rounding_rte & required_rounding_widths) ==
+          required_rounding_widths;
   const bool rounding_pair =
       (controls->rounding_rte & LOOMC_SPIRV_VULKAN_FLOAT_WIDTH_16) &&
-      (controls->rounding_rte & LOOMC_SPIRV_VULKAN_FLOAT_WIDTH_64) &&
+      rounding_rte64 &&
       (controls->rounding_independence !=
            VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE ||
        rounding_all);
@@ -276,16 +286,16 @@ static loomc_status_t loomc_spirv_vulkan_add_float_control_features(
       facts,
       rounding_pair ||
           ((controls->rounding_rte & LOOMC_SPIRV_VULKAN_FLOAT_WIDTH_16) &&
-           controls->rounding_independence ==
-               VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL),
+           (controls->rounding_independence ==
+                VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL ||
+            rounding_all)),
       LOOMC_SPIRV_FEATURE_FLOAT16_ROUNDING_RTE,
       loomc_make_cstring_view("vulkan:float16_rounding_rte")));
   LOOMC_RETURN_IF_ERROR(loomc_spirv_vulkan_add_bool_feature(
       facts,
       rounding_pair ||
-          ((controls->rounding_rte & LOOMC_SPIRV_VULKAN_FLOAT_WIDTH_64) &&
-           controls->rounding_independence ==
-               VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL),
+          (rounding_rte64 && controls->rounding_independence ==
+                                 VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL),
       LOOMC_SPIRV_FEATURE_FLOAT64_ROUNDING_RTE,
       loomc_make_cstring_view("vulkan:float64_rounding_rte")));
   LOOMC_RETURN_IF_ERROR(loomc_spirv_vulkan_add_bool_feature(
@@ -495,7 +505,8 @@ static loomc_status_t loomc_spirv_vulkan_query_properties(
     loomc_spirv_vulkan_extensions_t extensions,
     loomc_spirv_vulkan_profile_facts_t* facts, uint32_t* out_api_version,
     uint32_t* out_subgroup_size,
-    VkPhysicalDeviceSubgroupSizeControlProperties* out_subgroup_control) {
+    VkPhysicalDeviceSubgroupSizeControlProperties* out_subgroup_control,
+    loomc_spirv_vulkan_float_controls_t* out_float_controls) {
   VkPhysicalDeviceProperties2 properties2 = {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
   };
@@ -663,7 +674,8 @@ static loomc_status_t loomc_spirv_vulkan_query_properties(
   }
 
   if (has_vulkan_12) {
-    const loomc_spirv_vulkan_float_controls_t controls = {
+    *out_float_controls = (loomc_spirv_vulkan_float_controls_t){
+        .present = true,
         .denorm_independence = vulkan12_properties.denormBehaviorIndependence,
         .denorm_preserve = loomc_spirv_vulkan_float_widths(
             vulkan12_properties.shaderDenormPreserveFloat16,
@@ -679,10 +691,9 @@ static loomc_status_t loomc_spirv_vulkan_query_properties(
             vulkan12_properties.shaderRoundingModeRTEFloat32,
             vulkan12_properties.shaderRoundingModeRTEFloat64),
     };
-    return loomc_spirv_vulkan_add_float_control_features(facts, &controls);
-  }
-  if (query_float_controls_extension) {
-    const loomc_spirv_vulkan_float_controls_t controls = {
+  } else if (query_float_controls_extension) {
+    *out_float_controls = (loomc_spirv_vulkan_float_controls_t){
+        .present = true,
         .denorm_independence =
             float_controls_properties.denormBehaviorIndependence,
         .denorm_preserve = loomc_spirv_vulkan_float_widths(
@@ -700,7 +711,6 @@ static loomc_status_t loomc_spirv_vulkan_query_properties(
             float_controls_properties.shaderRoundingModeRTEFloat32,
             float_controls_properties.shaderRoundingModeRTEFloat64),
     };
-    return loomc_spirv_vulkan_add_float_control_features(facts, &controls);
   }
   return loomc_ok_status();
 }
@@ -709,6 +719,7 @@ static loomc_status_t loomc_spirv_vulkan_query_features(
     const loomc_spirv_vulkan_profile_options_t* options, uint32_t api_version,
     loomc_spirv_vulkan_extensions_t extensions, uint32_t subgroup_size,
     const VkPhysicalDeviceSubgroupSizeControlProperties* subgroup_control,
+    const loomc_spirv_vulkan_float_controls_t* float_controls,
     loomc_spirv_vulkan_profile_facts_t* facts) {
   VkPhysicalDeviceSubgroupSizeControlFeatures subgroup_control_features = {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES,
@@ -879,6 +890,11 @@ static loomc_status_t loomc_spirv_vulkan_query_features(
   options->functions->get_physical_device_features2(options->physical_device,
                                                     &features2);
   IREE_LEAK_CHECK_DISABLE_POP();
+
+  if (float_controls->present) {
+    LOOMC_RETURN_IF_ERROR(loomc_spirv_vulkan_add_float_control_features(
+        facts, float_controls, features2.features.shaderFloat64));
+  }
 
   if ((extensions &
        LOOMC_SPIRV_VULKAN_EXTENSION_WORKGROUP_MEMORY_EXPLICIT_LAYOUT_KHR) !=
@@ -1213,19 +1229,20 @@ loomc_status_t loomc_target_profile_create_spirv_vulkan(
   uint32_t api_version = 0;
   uint32_t subgroup_size = 0;
   VkPhysicalDeviceSubgroupSizeControlProperties subgroup_control = {0};
+  loomc_spirv_vulkan_float_controls_t float_controls = {0};
   loomc_spirv_vulkan_extensions_t extensions = 0;
   IREE_LEAK_CHECK_DISABLE_PUSH();
   loomc_status_t status =
       loomc_spirv_vulkan_query_extensions(options, allocator, &extensions);
   if (loomc_status_is_ok(status)) {
-    status = loomc_spirv_vulkan_query_properties(options, extensions, &facts,
-                                                 &api_version, &subgroup_size,
-                                                 &subgroup_control);
+    status = loomc_spirv_vulkan_query_properties(
+        options, extensions, &facts, &api_version, &subgroup_size,
+        &subgroup_control, &float_controls);
   }
   if (loomc_status_is_ok(status)) {
     status = loomc_spirv_vulkan_query_features(options, api_version, extensions,
                                                subgroup_size, &subgroup_control,
-                                               &facts);
+                                               &float_controls, &facts);
   }
   IREE_LEAK_CHECK_DISABLE_POP();
   LOOMC_RETURN_IF_ERROR(status);

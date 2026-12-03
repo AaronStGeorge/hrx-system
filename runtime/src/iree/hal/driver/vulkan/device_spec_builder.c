@@ -644,13 +644,19 @@ static iree_status_t iree_hal_vulkan_device_spec_populate_facet(
     vulkan_spec.flags |=
         IREE_HAL_VULKAN_DEVICE_SPEC_FLAG_FLOAT64_DENORM_PRESERVE;
   }
+  const bool shader_float64 =
+      iree_all_bits_set(vulkan_spec.enabled_features.general,
+                        IREE_HAL_VULKAN_FEATURE_ENABLE_SHADER_FLOAT64);
+  const bool rounding_rte64 =
+      shader_float64 && float_controls->shaderRoundingModeRTEFloat64;
+  // The independence rule only couples widths that the shader can use.
   const bool rounding_all = float_controls->roundingModeIndependence ==
                                 VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE &&
                             float_controls->shaderRoundingModeRTEFloat16 &&
                             float_controls->shaderRoundingModeRTEFloat32 &&
-                            float_controls->shaderRoundingModeRTEFloat64;
+                            (rounding_rte64 || !shader_float64);
   const bool rounding_pair = float_controls->shaderRoundingModeRTEFloat16 &&
-                             float_controls->shaderRoundingModeRTEFloat64 &&
+                             rounding_rte64 &&
                              (float_controls->roundingModeIndependence !=
                                   VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE ||
                               rounding_all);
@@ -669,13 +675,14 @@ static iree_status_t iree_hal_vulkan_device_spec_populate_facet(
     vulkan_spec.flags |= IREE_HAL_VULKAN_DEVICE_SPEC_FLAG_FLOAT32_ROUNDING_RTE;
   }
   if (rounding_pair || (float_controls->shaderRoundingModeRTEFloat16 &&
-                        float_controls->roundingModeIndependence ==
-                            VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL)) {
+                        (float_controls->roundingModeIndependence ==
+                             VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL ||
+                         rounding_all))) {
     vulkan_spec.flags |= IREE_HAL_VULKAN_DEVICE_SPEC_FLAG_FLOAT16_ROUNDING_RTE;
   }
-  if (rounding_pair || (float_controls->shaderRoundingModeRTEFloat64 &&
-                        float_controls->roundingModeIndependence ==
-                            VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL)) {
+  if (rounding_pair ||
+      (rounding_rte64 && float_controls->roundingModeIndependence ==
+                             VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL)) {
     vulkan_spec.flags |= IREE_HAL_VULKAN_DEVICE_SPEC_FLAG_FLOAT64_ROUNDING_RTE;
   }
   if (float_controls->shaderSignedZeroInfNanPreserveFloat16) {

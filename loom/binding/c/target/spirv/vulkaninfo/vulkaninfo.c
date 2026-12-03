@@ -562,7 +562,7 @@ static loomc_target_fact_state_t loomc_spirv_vulkaninfo_float_width_state(
 
 static loomc_status_t loomc_spirv_vulkaninfo_add_float_control_features(
     loomc_spirv_vulkaninfo_import_t* import, iree_string_view_t object,
-    loomc_string_view_t provenance) {
+    loomc_target_fact_state_t shader_float64, loomc_string_view_t provenance) {
   loomc_target_fact_state_t denorm16 = LOOMC_TARGET_FACT_STATE_UNKNOWN;
   loomc_target_fact_state_t denorm32 = LOOMC_TARGET_FACT_STATE_UNKNOWN;
   loomc_target_fact_state_t denorm64 = LOOMC_TARGET_FACT_STATE_UNKNOWN;
@@ -592,6 +592,11 @@ static loomc_status_t loomc_spirv_vulkaninfo_add_float_control_features(
       import, object, IREE_SV("shaderRoundingModeRTEFloat32"), &rte32));
   LOOMC_RETURN_IF_ERROR(loomc_spirv_vulkaninfo_read_bool_feature(
       import, object, IREE_SV("shaderRoundingModeRTEFloat64"), &rte64));
+  const bool float64_unavailable =
+      shader_float64 == LOOMC_TARGET_FACT_STATE_FALSE;
+  if (float64_unavailable) {
+    rte64 = LOOMC_TARGET_FACT_STATE_FALSE;
+  }
   LOOMC_RETURN_IF_ERROR(loomc_spirv_vulkaninfo_read_bool_feature(
       import, object, IREE_SV("shaderSignedZeroInfNanPreserveFloat16"),
       &preserve16));
@@ -648,13 +653,16 @@ static loomc_status_t loomc_spirv_vulkaninfo_add_float_control_features(
   const loomc_target_fact_state_t rounding_all =
       rounding_independence == LOOMC_TARGET_FACT_STATE_FALSE
           ? loomc_spirv_vulkaninfo_and_fact_states(
-                rte32, loomc_spirv_vulkaninfo_and_fact_states(rte16, rte64))
+                rte32,
+                float64_unavailable
+                    ? rte16
+                    : loomc_spirv_vulkaninfo_and_fact_states(rte16, rte64))
           : (rounding_independence == LOOMC_TARGET_FACT_STATE_TRUE
                  ? LOOMC_TARGET_FACT_STATE_FALSE
                  : LOOMC_TARGET_FACT_STATE_UNKNOWN);
   const loomc_target_fact_state_t rounding_pair =
       rounding_independence == LOOMC_TARGET_FACT_STATE_FALSE
-          ? rounding_all
+          ? loomc_spirv_vulkaninfo_and_fact_states(rounding_all, rte64)
           : loomc_spirv_vulkaninfo_and_fact_states(
                 rounding_independence,
                 loomc_spirv_vulkaninfo_and_fact_states(rte16, rte64));
@@ -673,8 +681,11 @@ static loomc_status_t loomc_spirv_vulkaninfo_add_float_control_features(
       provenance));
   LOOMC_RETURN_IF_ERROR(loomc_spirv_vulkaninfo_add_feature_fact(
       import, LOOMC_SPIRV_FEATURE_FLOAT16_ROUNDING_RTE,
-      loomc_spirv_vulkaninfo_float_width_state(rte16, rounding_all_independent,
-                                               rounding_pair),
+      loomc_spirv_vulkaninfo_float_width_state(
+          rte16, rounding_all_independent,
+          rounding_independence == LOOMC_TARGET_FACT_STATE_FALSE
+              ? rounding_all
+              : rounding_pair),
       provenance));
   LOOMC_RETURN_IF_ERROR(loomc_spirv_vulkaninfo_add_feature_fact(
       import, LOOMC_SPIRV_FEATURE_FLOAT64_ROUNDING_RTE,
@@ -1218,7 +1229,8 @@ static loomc_status_t loomc_spirv_vulkaninfo_import_feature_properties(
     iree_string_view_t vulkan11_properties,
     iree_string_view_t subgroup_properties,
     iree_string_view_t vulkan12_properties,
-    iree_string_view_t float_controls_properties) {
+    iree_string_view_t float_controls_properties,
+    loomc_target_fact_state_t shader_float64) {
   LOOMC_RETURN_IF_ERROR(loomc_spirv_vulkaninfo_add_subgroup_features(
       import, vulkan11_properties, IREE_SV("subgroupSupportedOperations"),
       loomc_make_cstring_view("vulkaninfo:subgroupSupportedOperations")));
@@ -1226,11 +1238,11 @@ static loomc_status_t loomc_spirv_vulkaninfo_import_feature_properties(
       import, subgroup_properties, IREE_SV("supportedOperations"),
       loomc_make_cstring_view("vulkaninfo:supportedOperations")));
   LOOMC_RETURN_IF_ERROR(loomc_spirv_vulkaninfo_add_float_control_features(
-      import, vulkan12_properties,
+      import, vulkan12_properties, shader_float64,
       loomc_make_cstring_view(
           "vulkaninfo:VkPhysicalDeviceVulkan12Properties.floatControls")));
   return loomc_spirv_vulkaninfo_add_float_control_features(
-      import, float_controls_properties,
+      import, float_controls_properties, shader_float64,
       loomc_make_cstring_view(
           "vulkaninfo:VkPhysicalDeviceFloatControlsProperties.floatControls"));
 }
@@ -1394,7 +1406,8 @@ static loomc_status_t loomc_spirv_vulkaninfo_import_integer_dot_features(
 
 static loomc_status_t loomc_spirv_vulkaninfo_import_features_from_structs(
     loomc_spirv_vulkaninfo_import_t* import, iree_string_view_t features,
-    iree_string_view_t extended_features) {
+    iree_string_view_t extended_features,
+    loomc_target_fact_state_t* out_shader_float64) {
   iree_string_view_t core_features = iree_string_view_empty();
   LOOMC_RETURN_IF_ERROR(loomc_spirv_vulkaninfo_lookup_feature_struct(
       import, features, extended_features, IREE_SV("VkPhysicalDeviceFeatures"),
@@ -1506,9 +1519,10 @@ static loomc_status_t loomc_spirv_vulkaninfo_import_features_from_structs(
       LOOMC_SPIRV_FEATURE_FMA_FLOAT64,
       loomc_make_cstring_view("vulkaninfo:shaderFmaFloat64")));
 
-  LOOMC_RETURN_IF_ERROR(loomc_spirv_vulkaninfo_add_bool_feature(
-      import, core_features, IREE_SV("shaderFloat64"),
-      LOOMC_SPIRV_FEATURE_FLOAT64,
+  LOOMC_RETURN_IF_ERROR(loomc_spirv_vulkaninfo_read_bool_feature(
+      import, core_features, IREE_SV("shaderFloat64"), out_shader_float64));
+  LOOMC_RETURN_IF_ERROR(loomc_spirv_vulkaninfo_add_feature_fact(
+      import, LOOMC_SPIRV_FEATURE_FLOAT64, *out_shader_float64,
       loomc_make_cstring_view("vulkaninfo:shaderFloat64")));
   LOOMC_RETURN_IF_ERROR(loomc_spirv_vulkaninfo_add_bool_feature(
       import, core_features, IREE_SV("shaderInt16"), LOOMC_SPIRV_FEATURE_INT16,
@@ -1665,10 +1679,6 @@ static loomc_status_t loomc_spirv_vulkaninfo_import_device(
       import, physical_properties));
   LOOMC_RETURN_IF_ERROR(
       loomc_spirv_vulkaninfo_import_limits(import, physical_properties));
-  LOOMC_RETURN_IF_ERROR(loomc_spirv_vulkaninfo_import_feature_properties(
-      import, vulkan11_properties, subgroup_properties, vulkan12_properties,
-      float_controls_properties));
-
   iree_string_view_t features = iree_string_view_empty();
   LOOMC_RETURN_IF_ERROR(loomc_spirv_vulkaninfo_try_lookup_object(
       import, device, IREE_SV("features"), &features));
@@ -1680,8 +1690,12 @@ static loomc_status_t loomc_spirv_vulkaninfo_import_device(
       !iree_string_view_is_empty(vulkan11_properties) ? vulkan11_properties
                                                       : subgroup_properties,
       properties, features, extended_features));
-  return loomc_spirv_vulkaninfo_import_features_from_structs(import, features,
-                                                             extended_features);
+  loomc_target_fact_state_t shader_float64 = LOOMC_TARGET_FACT_STATE_UNKNOWN;
+  LOOMC_RETURN_IF_ERROR(loomc_spirv_vulkaninfo_import_features_from_structs(
+      import, features, extended_features, &shader_float64));
+  return loomc_spirv_vulkaninfo_import_feature_properties(
+      import, vulkan11_properties, subgroup_properties, vulkan12_properties,
+      float_controls_properties, shader_float64);
 }
 
 static loomc_string_view_t loomc_spirv_vulkaninfo_profile_identifier(

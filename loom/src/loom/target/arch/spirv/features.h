@@ -144,7 +144,7 @@ typedef enum loom_spirv_feature_atom_e {
   LOOM_SPIRV_FEATURE_ATOM_FLOAT64_ROUNDING_RTE = 58,
   // DenormPreserve requires the mode on all floating-point widths.
   LOOM_SPIRV_FEATURE_ATOM_FLOAT_ALL_DENORM_PRESERVE = 59,
-  // RoundingModeRTE requires the mode on all floating-point widths.
+  // RoundingModeRTE requires the mode on all supported floating-point widths.
   LOOM_SPIRV_FEATURE_ATOM_FLOAT_ALL_ROUNDING_RTE = 60,
 
   // Explicit byte layout of Workgroup storage.
@@ -377,7 +377,7 @@ typedef enum loom_spirv_feature_bit_e {
 #define LOOM_SPIRV_FEATURE_FLOAT_ALL_DENORM_PRESERVE \
   (UINT64_C(1) << LOOM_SPIRV_FEATURE_ATOM_FLOAT_ALL_DENORM_PRESERVE)
 
-// RoundingModeRTE requires the mode on all floating-point widths.
+// RoundingModeRTE requires the mode on all supported floating-point widths.
 #define LOOM_SPIRV_FEATURE_FLOAT_ALL_ROUNDING_RTE \
   (UINT64_C(1) << LOOM_SPIRV_FEATURE_ATOM_FLOAT_ALL_ROUNDING_RTE)
 
