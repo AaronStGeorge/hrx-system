@@ -82,6 +82,7 @@ NUMERIC_CORPUS = loom_corpus_manifest(
         "matrix/epilogue.loom",
         "matrix/nvfp4.loom",
         "matrix/publication.loom",
+        "matrix/tiled_matmul.loom",
         "predicate/bitstream.loom",
         "predicate/extension.loom",
         "predicate/extract.loom",

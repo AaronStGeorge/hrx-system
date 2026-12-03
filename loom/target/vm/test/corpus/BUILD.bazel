@@ -124,6 +124,7 @@ _KERNEL_SOURCES = [
     "numeric/integer/wide/uniform_immediate.loom",
     "numeric/matrix/epilogue.loom",
     "numeric/matrix/publication.loom",
+    "numeric/matrix/tiled_matmul.loom",
     "numeric/predicate/extract.loom",
     "numeric/vector/broadcast_arithmetic.loom",
     "numeric/vector/conversion.loom",
